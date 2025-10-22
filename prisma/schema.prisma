@@ -1,0 +1,209 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  stripeCustomerId String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  subscription  Subscription?
+  usage         Usage?
+  projects      Project[]
+  renders       Render[]
+  ttsCache      TtsCache[]
+  
+  // Image Library Relations
+  uploadedImages ImageLibrary[] @relation("ImageUploader")
+  collections    ImageCollection[] @relation("CollectionOwner")
+  imageUsage     ImageUsage[] @relation("ImageUser")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Subscription {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  stripeCustomerId   String
+  stripeSubscriptionId String  @unique
+  plan               String   // FREE, STANDARD, PREMIUM
+  status             String   // active, canceled, past_due, unpaid
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Usage {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  totalRenderMinutes Int     @default(0)
+  totalRenders      Int     @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Project {
+  id                String   @id @default(cuid())
+  userId            String
+  name              String
+  description       String?
+  totalRenderMinutes Int    @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scenes  Scene[]
+  renders Render[]
+  imageUsage ImageUsage[]
+}
+
+model Scene {
+  id        String   @id @default(cuid())
+  projectId String
+  type      String   // text, image, video, audio
+  content   String
+  duration  Int      // seconds
+  position  Json     // {x: number, y: number}
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model Render {
+  id              String   @id @default(cuid())
+  projectId       String
+  userId          String
+  status          String   // pending, processing, completed, failed
+  settings        String   @db.Text // JSON string
+  scenes          String   @db.Text // JSON string
+  outputUrl       String?
+  estimatedDuration Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model TtsCache {
+  id        String   @id @default(cuid())
+  userId   String
+  text      String
+  voiceId   String
+  url       String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([text, voiceId])
+}
+
+model ImageLibrary {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  tags        String[] // Array of tags for search
+  category    String   // e.g., 'nature', 'business', 'technology'
+  subcategory String?   // e.g., 'landscapes', 'office', 'ai'
+  url         String   // S3 URL
+  thumbnail   String   // S3 thumbnail URL
+  width       Int
+  height      Int
+  fileSize    Int      // in bytes
+  format      String   // 'jpg', 'png', 'webp'
+  license     String   @default("royalty-free") // 'royalty-free', 'commercial', 'editorial'
+  source      String?  // 'uploaded', 'shutterstock', 'getty', 'adobe'
+  sourceId    String?  // Original ID from external API
+  isActive    Boolean @default(true)
+  downloadCount Int    @default(0)
+  viewCount    Int    @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  uploaderId  String?
+  uploader    User?   @relation("ImageUploader", fields: [uploaderId], references: [id])
+  collections ImageCollection[] @relation("CollectionImages")
+  usage       ImageUsage[]
+}
+
+model ImageCollection {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  isPublic    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  ownerId     String
+  owner       User     @relation("CollectionOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  images      ImageLibrary[] @relation("CollectionImages")
+}
+
+model ImageUsage {
+  id        String   @id @default(cuid())
+  imageId   String
+  projectId String
+  userId    String
+  usedAt    DateTime @default(now())
+  
+  // Relations
+  image     ImageLibrary @relation(fields: [imageId], references: [id])
+  project   Project      @relation(fields: [projectId], references: [id])
+  user      User         @relation("ImageUser", fields: [userId], references: [id])
+  
+  @@unique([imageId, projectId])
+}
